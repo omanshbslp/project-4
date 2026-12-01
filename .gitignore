@@ -3,6 +3,7 @@ data/
 
 # Ignore virtual environment
 venv/
+.venv/
 
 # Ignore mac system files
 .DS_Store
@@ -13,6 +14,9 @@ __pycache__/
 
 # Ignore saved models
 saved_models/
+
+# Ignore local session data
+.deepshield/
 
 140k-faces/
 140k-real-and-fake-faces.zip

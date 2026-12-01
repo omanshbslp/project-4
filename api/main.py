@@ -8,7 +8,6 @@ Endpoints:
     GET  /health            — health check, confirms model is loaded
     POST /predict/image     — analyze uploaded image
     POST /predict/video     — analyze uploaded video (samples N frames)
-    WS   /ws/webcam         — real-time frame-by-frame WebSocket inference
 
 Interactive docs: http://localhost:8000/docs
 """
@@ -68,10 +67,8 @@ app.add_middleware(
 )
 
 from api.routes.predict import router as predict_router
-from api.routes.stream import router as stream_router
 
 app.include_router(predict_router, tags=["Prediction"])
-app.include_router(stream_router, tags=["Streaming"])
 
 
 @app.get("/health", tags=["Health"])

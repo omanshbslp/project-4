@@ -24,7 +24,7 @@ https://drive.google.com/drive/folders/1kyWpFCtVWmF7qZGzEp4oOrDCnI8K6OAN?role=wr
 ```
 ┌─────────────────────┐
 │   Input (Image /    │
-│   Video / Webcam)   │
+│       Video)        │
 └──────────┬──────────┘
            ↓
 ┌─────────────────────┐
@@ -66,8 +66,7 @@ https://drive.google.com/drive/folders/1kyWpFCtVWmF7qZGzEp4oOrDCnI8K6OAN?role=wr
 | **Face detection** | OpenCV Haar cascade — crops to face before inference |
 | **Grad-CAM explanations** | Heatmap overlay showing which regions drove the decision |
 | **Full video analysis** | Samples N frames evenly, aggregates with majority vote + timeline chart |
-| **Live webcam** | `streamlit-webrtc` in the UI + CLI realtime script |
-| **FastAPI backend** | REST + WebSocket endpoints for image, video, and frame streaming |
+| **FastAPI backend** | REST endpoints for image and video analysis |
 | **Fully offline** | No internet connection required for inference |
 | **MPS / CUDA / CPU** | Auto-detects Apple Silicon, NVIDIA GPU, or CPU |
 
@@ -82,42 +81,16 @@ DeepShield/
 │   ├── main.py                 ← App entry point, model loaded at startup
 │   ├── schemas.py              ← Pydantic response models
 │   └── routes/
-│       ├── predict.py          ← POST /predict/image, POST /predict/video
-│       └── stream.py           ← WS /ws/webcam (real-time frame inference)
-│
-├── model/
-│   ├── cnn_model.py            ← DeepfakeCNN (EfficientNet-B0 + optional FrequencyBranch)
-│   ├── frequency_branch.py     ← FFT-based spectral feature extractor
-│   └── loss.py
-│
+│       └── predict.py          ← POST /predict/image, POST /predict/video
+
 ├── inference/
 │   ├── predict.py              ← load_model, predict, predict_image, predict_video, predict_with_gradcam
-│   └── realtime_inference.py   ← CLI webcam / video loop with frame skipping
-│
-├── training/
-│   ├── train.py                ← Two-phase EfficientNet fine-tuning
-│   ├── evaluate.py             ← Test-set evaluation with tqdm progress
-│   ├── dataset.py              ← DataLoader, balanced subset sampling
-│   ├── metrics.py              ← Accuracy, precision, recall, F1, confusion matrix
-│   └── early_stopping.py
-│
-├── preprocessing/
-│   ├── face_detector.py        ← detect_and_crop_face() using OpenCV Haar cascade
-│   ├── frame_extractor.py      ← Extract 30 frames/video with multiprocessing
-│   ├── dataset_split.py        ← Sort raw videos → real/ fake/ using metadata.json
-│   ├── split_train_val_test.py ← 70/15/15 split grouped by video ID
-│   └── augmentations.py
-│
-├── explainability/
-│   ├── gradcam.py              ← Grad-CAM with forward + backward hooks
-│   └── heatmap_utils.py        ← Heatmap colormap overlay
-│
-├── saved_models/
-│   └── best_model.pth          ← Best checkpoint saved during training
-│
-├── app.py                      ← Streamlit UI (Image / Video / Webcam tabs)
-├── requirements.txt
-└── README.md
+│   └── realtime_inference.py   ← Video loop with frame skipping
+
+├── app.py                      ← Streamlit UI (Image / Video tabs)
+
+| **Frontend** | Streamlit, Plotly |
+| **Backend API** | FastAPI, Uvicorn |
 ```
 
 ---
@@ -131,8 +104,8 @@ DeepShield/
 | **Computer Vision** | OpenCV |
 | **Frequency Analysis** | PyTorch FFT (`torch.fft.fft2`, fftshift) |
 | **Explainability** | Grad-CAM (backward hooks) |
-| **Frontend** | Streamlit, streamlit-webrtc, Plotly |
-| **Backend API** | FastAPI, Uvicorn, WebSockets |
+| **Frontend** | Streamlit, Plotly |
+| **Backend API** | FastAPI, Uvicorn |
 | **Data / Metrics** | NumPy, Pandas, Scikit-learn |
 | **Training utilities** | tqdm, early stopping |
 
@@ -279,13 +252,6 @@ Opens the full UI at `http://localhost:8501`. Three tabs:
 - **Frame distribution histogram** showing score spread
 - Collapsible per-frame detail table
 
-#### 📹 Webcam Tab
-- Live webcam feed via `streamlit-webrtc`
-- Inference every 3rd frame to keep stream smooth
-- Bottom banner shows Real/Fake label + confidence
-- Top bar shows P(Real) as a fill indicator
-- Falls back gracefully if `streamlit-webrtc` is not installed
-
 **Sidebar options:**
 - Toggle Grad-CAM overlay
 - Score interpretation table (what P(Real) ranges mean)
@@ -307,7 +273,6 @@ Interactive API docs: `http://localhost:8000/docs`
 | `/health` | GET | Check if model is loaded and which device is in use |
 | `/predict/image` | POST | Upload image → `{label, confidence, prob_real}` |
 | `/predict/video` | POST | Upload video → aggregated + per-frame results |
-| `/ws/webcam` | WebSocket | Send JPEG bytes → receive JSON predictions in real-time |
 
 Example request (image):
 ```bash
@@ -326,20 +291,15 @@ Example response:
 
 ---
 
-### Step 5 — CLI Real-Time Inference (Webcam or Video)
+### Step 5 — CLI Video Inference
 
 ```bash
-# Webcam
-python -m inference.realtime_inference
-
 # Video file
 python -m inference.realtime_inference --video path/to/video.mp4
 
 # With Grad-CAM overlay
 python -m inference.realtime_inference --video path/to/video.mp4 --gradcam
 ```
-
-Press **Q** to quit. Inference runs every 3rd frame for smooth display.
 
 ---
 
@@ -362,7 +322,7 @@ streamlit run app.py
 # ── FastAPI backend ─────────────────────────────────────
 uvicorn api.main:app --reload --port 8000
 
-# ── CLI webcam / video ───────────────────────────────────
+# ── CLI video ───────────────────────────────────────────
 python -m inference.realtime_inference [--video <path>] [--gradcam]
 ```
 

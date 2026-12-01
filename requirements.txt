@@ -11,7 +11,5 @@ fastapi
 uvicorn[standard]
 python-multipart
 websockets
-streamlit-webrtc
-av
 pandas
 plotly

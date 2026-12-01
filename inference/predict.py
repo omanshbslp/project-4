@@ -143,7 +143,7 @@ def predict_with_gradcam(model_path, image_path, device=None):
     }
 
 
-def predict_video(model_path, video_path, num_frames=16, device=None):
+def predict_video(model_path, video_path, num_frames=16, device=None, progress_callback=None):
     """
     Sample num_frames evenly across the video, run inference on each, and
     return an aggregated result plus per-frame breakdown.
@@ -192,6 +192,8 @@ def predict_video(model_path, video_path, num_frames=16, device=None):
             "confidence": round(conf, 4),
             "prob_real": round(prob_real, 4),
         })
+        if progress_callback is not None:
+            progress_callback(len(frame_results), sample_count)
 
     cap.release()
 

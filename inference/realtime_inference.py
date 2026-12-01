@@ -1,11 +1,8 @@
 """
-Real-time inference: webcam or video file, same preprocessing as training, display Real/Fake (+ optional Grad-CAM).
-Run from project root: python -m inference.realtime_inference [--video path.mp4] [--gradcam]
-
-Optimizations:
-  - MPS device support (Apple Silicon)
-  - Frame skipping: inference runs every INFERENCE_EVERY frames to reduce lag
-  - Grad-CAM target layer correctly set to model.backbone.features[-1]
+Real-time inference for a video file: same preprocessing as training, display
+Real/Fake (+ optional Grad-CAM).
+Run from project root:
+    python -m inference.realtime_inference --video path/to/video.mp4
 """
 
 import argparse
@@ -21,7 +18,6 @@ if ROOT not in sys.path:
 
 from inference.predict import get_transform, load_model, predict, preprocess_image
 
-# Run model inference every N frames — keeps display smooth while reducing lag
 INFERENCE_EVERY = 3
 
 
@@ -44,19 +40,16 @@ def _optional_gradcam(model, frame_bgr, tensor, device):
         return frame_bgr
 
 
-def run_realtime(video_path=None, model_path="saved_models/best_model.pth", show_gradcam=False):
-    """
-    video_path: None = webcam (0), else path to video file.
-    show_gradcam: if True, overlay Grad-CAM every INFERENCE_EVERY frames (slower).
-    """
+def run_realtime(video_path: str, model_path="saved_models/best_model.pth", show_gradcam=False):
+    """Analyze a video file frame by frame and show the live OpenCV preview."""
     device = _get_device()
     print(f"Using device: {device}")
     model, device = load_model(model_path, device)
     transform = get_transform()
 
-    cap = cv2.VideoCapture(video_path if video_path else 0)
+    cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
-        print("Could not open video source (webcam or file).")
+        print(f"Could not open video source: {video_path}")
         return
 
     label, confidence = "...", 0.0
@@ -67,7 +60,6 @@ def run_realtime(video_path=None, model_path="saved_models/best_model.pth", show
         if not ret:
             break
 
-        # Only run inference every INFERENCE_EVERY frames to reduce lag
         if frame_idx % INFERENCE_EVERY == 0:
             frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             tensor = preprocess_image(frame_rgb, transform)
@@ -78,7 +70,6 @@ def run_realtime(video_path=None, model_path="saved_models/best_model.pth", show
             if show_gradcam:
                 frame = _optional_gradcam(model, frame, tensor, device)
 
-        # Overlay label on every displayed frame using the last known prediction
         text = f"{label} ({confidence:.2f})"
         color = (0, 255, 0) if label == "Real" else (0, 0, 255)
         cv2.putText(frame, text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, color, 2)
@@ -96,8 +87,8 @@ def run_realtime(video_path=None, model_path="saved_models/best_model.pth", show
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Real-time deepfake detection (webcam or video)")
-    parser.add_argument("--video", type=str, default=None, help="Path to video file; omit for webcam")
+    parser = argparse.ArgumentParser(description="Real-time deepfake detection for video files")
+    parser.add_argument("--video", required=True, type=str, help="Path to the video file")
     parser.add_argument("--model", type=str, default="saved_models/best_model.pth", help="Path to model checkpoint")
     parser.add_argument("--gradcam", action="store_true", help="Show Grad-CAM overlay on frame")
     args = parser.parse_args()

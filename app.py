@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import time
+from typing import Optional
 
 import cv2
 import numpy as np
@@ -68,49 +69,56 @@ st.markdown("""
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 14px 18px;
-    border-radius: 10px;
-    border: 1px solid;
+    padding: 18px 20px;
+    border-radius: 12px;
+    border: 2px solid;
     margin: 14px 0 10px;
 }
 .verdict-row.real {
     border-color: #2d8f4e;
-    background: rgba(45,143,78,0.08);
+    background: rgba(45,143,78,0.10);
+}
+.verdict-row.uncertain {
+    border-color: #d97706;
+    background: rgba(217,119,6,0.10);
 }
 .verdict-row.fake {
     border-color: #b94040;
-    background: rgba(185,64,64,0.08);
+    background: rgba(185,64,64,0.10);
 }
 .verdict-dot {
-    width: 12px; height: 12px;
+    width: 14px; height: 14px;
     border-radius: 50%;
     flex-shrink: 0;
 }
 .verdict-dot.real { background: #2d8f4e; }
+.verdict-dot.uncertain { background: #d97706; }
 .verdict-dot.fake { background: #b94040; }
 .verdict-label {
-    font-size: 1.15rem;
-    font-weight: 700;
+    font-size: 1.65rem;
+    font-weight: 800;
 }
 .verdict-label.real { color: #2d8f4e; }
+.verdict-label.uncertain { color: #d97706; }
 .verdict-label.fake { color: #b94040; }
 .verdict-meta {
-    font-size: 0.82rem;
-    opacity: 0.6;
+    font-size: 0.88rem;
+    opacity: 0.65;
     margin-left: auto;
 }
 
 /* Confidence bar */
-.conf-wrap { margin: 6px 0 14px; }
-.conf-label { font-size: 0.78rem; opacity: 0.55; margin-bottom: 4px; }
+.conf-wrap { margin: 8px 0 14px; }
+.conf-label { font-size: 0.82rem; opacity: 0.65; margin-bottom: 5px; }
 .conf-track {
-    height: 6px;
-    border-radius: 3px;
+    height: 9px;
+    border-radius: 5px;
     background: rgba(128,128,128,0.15);
     overflow: hidden;
 }
-.conf-fill-real { background: #2d8f4e; height: 100%; border-radius: 3px; }
-.conf-fill-fake { background: #b94040; height: 100%; border-radius: 3px; }
+.conf-fill-real { background: #2d8f4e; height: 100%; border-radius: 5px; }
+.conf-fill-uncertain { background: #d97706; height: 100%; border-radius: 5px; }
+.conf-fill-fake { background: #b94040; height: 100%; border-radius: 5px; }
 
 /* Section label */
 .sec-label {
@@ -141,26 +149,42 @@ def _load_model():
 # Shared UI helpers
 # ─────────────────────────────────────────────────────────────────────────────
 def _verdict_row(label: str, confidence: float, prob_real: float, note: str = ""):
-    cls = "real" if label == "Real" else "fake"
+    if 0.40 <= prob_real <= 0.60:
+        cls = "uncertain"
+        display_label = "Uncertain"
+    elif prob_real >= 0.50:
+        cls = "real"
+        display_label = "Real"
+    else:
+        cls = "fake"
+        display_label = "Fake"
+
     fake_pct = (1 - prob_real) * 100
     real_pct = prob_real * 100
-    meta = f"P(Real) {real_pct:.1f}%  ·  P(Fake) {fake_pct:.1f}%"
+    meta = f"Real {real_pct:.1f}%  ·  Fake {fake_pct:.1f}%"
     if note:
         meta += f"  ·  {note}"
-    fill = f"{confidence * 100:.1f}%"
+
     st.markdown(f"""
 <div class="verdict-row {cls}">
   <div class="verdict-dot {cls}"></div>
-  <span class="verdict-label {cls}">{label}</span>
+  <span class="verdict-label {cls}">{display_label}</span>
   <span class="verdict-meta">{meta}</span>
 </div>
+""", unsafe_allow_html=True)
+
+    bar_col, guide_col = st.columns([3, 1])
+    with bar_col:
+        st.markdown(f"""
 <div class="conf-wrap">
   <div class="conf-label">Confidence — {confidence:.1%}</div>
   <div class="conf-track">
-    <div class="conf-fill-{cls}" style="width:{fill}"></div>
+    <div class="conf-fill-{cls}" style="width:{confidence * 100:.1f}%"></div>
   </div>
 </div>
 """, unsafe_allow_html=True)
+    with guide_col:
+        st.caption("Above 90%: authentic  \n60–90%: probably real  \n40–60%: uncertain  \nBelow 40%: deepfake")
 
 
 def _donut(prob_real: float):
@@ -240,7 +264,7 @@ def _certainty_badge(prob_real: float):
     )
 
 
-def _inference_time_display(seconds: float, frames: int | None = None):
+def _inference_time_display(seconds: float, frames: Optional[int] = None):
     """Display 'Analyzed in 0.3s' or 'Analyzed N frames in 2.1s' under the verdict."""
     if frames is not None and frames > 1:
         st.caption(f"Analyzed {frames} frames in {seconds:.2f}s")
@@ -248,7 +272,7 @@ def _inference_time_display(seconds: float, frames: int | None = None):
         st.caption(f"Analyzed in {seconds:.2f}s")
 
 
-def _copy_summary(label: str, confidence: float, prob_real: float, frames: int | None = None):
+def _copy_summary(label: str, confidence: float, prob_real: float, frames: Optional[int] = None):
     """Show a one-line summary in a code block for easy copy-paste."""
     line = f"DeepShield: {label} · {confidence:.1%} confidence · P(Real)={prob_real:.3f}"
     if frames is not None and frames > 1:
@@ -434,20 +458,77 @@ def _hr():
 # ─────────────────────────────────────────────────────────────────────────────
 # Image tab
 # ─────────────────────────────────────────────────────────────────────────────
+def _find_sample_image(class_name: str) -> Optional[str]:
+    """Find a dataset test image, with bundled demo images as fallback."""
+    search_roots = [
+        os.path.join("140k-faces", "real_vs_fake", "real-vs-fake", "test", class_name),
+        os.path.join("140k-faces", "real_vs_fake", "real-vs-fake", "valid", class_name),
+    ]
+    for root in search_roots:
+        if not os.path.isdir(root):
+            continue
+        for name in sorted(os.listdir(root)):
+            if name.lower().endswith((".jpg", ".jpeg", ".png")):
+                return os.path.join(root, name)
+
+    bundled = os.path.join("assets", "samples", f"{class_name}_demo.png")
+    return bundled if os.path.isfile(bundled) else None
+
+
 def _image_tab(show_gradcam: bool):
+    st.markdown("<div class='thin-hr'></div>", unsafe_allow_html=True)
+    step1, step2, step3 = st.columns(3)
+    with step1:
+        st.markdown("**1 · Upload**")
+        st.caption("Choose an image")
+    with step2:
+        st.markdown("**2 · Analyze**")
+        st.caption("Run the model")
+    with step3:
+        st.markdown("**3 · Review**")
+        st.caption("Check the result")
+
+    st.caption("🔒 Local mode: files are processed on this device. On Streamlit Cloud, uploads go to the app server.")
+    st.caption("Sample images are bundled demos for interface testing, not verified real/fake examples.")
+
+    sample_col, real_col, fake_col = st.columns([2, 1, 1])
+    with sample_col:
+        st.caption("Try an example")
+    real_sample = _find_sample_image("real")
+    fake_sample = _find_sample_image("fake")
+    with real_col:
+        if st.button("Try real sample", use_container_width=True, disabled=real_sample is None):
+            st.session_state["sample_image_path"] = real_sample
+            st.rerun()
+    with fake_col:
+        if st.button("Try fake sample", use_container_width=True, disabled=fake_sample is None):
+            st.session_state["sample_image_path"] = fake_sample
+            st.rerun()
+
     file = st.file_uploader(
         "Upload an image (JPG / PNG)",
         type=["jpg", "jpeg", "png"],
         label_visibility="visible",
     )
-    if file is None:
+
+    sample_path = st.session_state.pop("sample_image_path", None)
+    if sample_path:
+        path = sample_path
+        file = None
+    elif file is not None:
+        path = None
+    else:
         return
 
     with st.spinner("Analyzing…"):
-        suffix = os.path.splitext(file.name)[-1]
-        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            tmp.write(file.read())
-            path = tmp.name
+        if path is None:
+            suffix = os.path.splitext(file.name)[-1]
+            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                tmp.write(file.read())
+                path = tmp.name
+            temporary = True
+        else:
+            temporary = False
         try:
             t0 = time.perf_counter()
             if show_gradcam:
@@ -459,39 +540,57 @@ def _image_tab(show_gradcam: bool):
             elapsed = time.perf_counter() - t0
         except Exception as e:
             st.error(f"Inference failed: {e}")
-            os.unlink(path)
+            if temporary:
+                os.unlink(path)
             return
 
     _hr()
     _verdict_row(out["label"], out["confidence"], out["prob_real"])
-    _certainty_badge(out["prob_real"])
     _inference_time_display(elapsed)
     _copy_summary(out["label"], out["confidence"], out["prob_real"])
 
     if show_gradcam:
-        c1, c2, c3 = st.columns([1, 1, 0.9])
+        c1, c2 = st.columns(2)
+        original_bgr = cv2.imread(path)
+        opacity = st.slider(
+            "Heatmap opacity",
+            min_value=0.0,
+            max_value=1.0,
+            value=0.50,
+            step=0.05,
+            help="Adjust how strongly suspicious regions are overlaid.",
+        )
+
+        from explainability.heatmap_utils import overlay_heatmap
+        adjusted_overlay = overlay_heatmap(out["heatmap"], original_bgr, alpha=opacity)
+
         with c1:
             _sec("Original")
-            st.image(path, width=300)
+            st.image(original_bgr, channels="BGR", use_container_width=True)
         with c2:
-            _sec("Grad-CAM")
-            st.image(out["overlay"], channels="BGR", width=300)
-            _, png_buf = cv2.imencode(".png", out["overlay"])
-            st.download_button(
-                label="Download overlay",
-                data=png_buf.tobytes(),
-                file_name="gradcam_overlay.png",
-                mime="image/png",
-                key="download_gradcam_image",
-            )
-            _gradcam_legend()
-        with c3:
+            _sec("Suspicious Regions")
+            st.image(adjusted_overlay, channels="BGR", use_container_width=True)
+
+        _, png_buf = cv2.imencode(".png", adjusted_overlay)
+        st.download_button(
+            label="Download heatmap",
+            data=png_buf.tobytes(),
+            file_name="deepshield_heatmap.png",
+            mime="image/png",
+            key="download_gradcam_image",
+        )
+
+        st.divider()
+        c1, c2, c3 = st.columns([1, 1, 0.9])
+        with c1:
             _sec("Authenticity")
             _authenticity_gauge(out["prob_real"])
+        with c2:
             _sec("Probability Split")
             _donut(out["prob_real"])
-        _sec("Grad-CAM attention distribution")
-        _gradcam_histogram(out["heatmap"])
+        with c3:
+            _sec("Attention Distribution")
+            _gradcam_histogram(out["heatmap"])
     else:
         c1, c2 = st.columns([1, 0.95])
         with c1:
@@ -503,7 +602,23 @@ def _image_tab(show_gradcam: bool):
             _sec("Probability Split")
             _donut(out["prob_real"])
 
-    os.unlink(path)
+    report = (
+        "DeepShield Image Report\n"
+        f"Verdict: {out['label']}\n"
+        f"Confidence: {out['confidence']:.1%}\n"
+        f"P(Real): {out['prob_real']:.3f}\n"
+        f"P(Fake): {1 - out['prob_real']:.3f}\n"
+        f"Analysis time: {elapsed:.1f}s\n"
+    )
+    st.download_button(
+        "Download report",
+        data=report,
+        file_name="deepshield_report.txt",
+        mime="text/plain",
+        key="download_image_report",
+    )
+
+    os.unlink(path) if temporary else None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -534,9 +649,20 @@ def _video_tab(show_gradcam: bool):
     try:
         with st.spinner(f"Sampling {num_frames} frames…"):
             from inference.predict import predict_video
+            progress = st.progress(0.0, text="Starting video analysis…")
+
+            def update_progress(completed: int, total: int):
+                progress.progress(completed / total, text=f"Analyzed {completed} of {total} frames")
+
             t0 = time.perf_counter()
-            result = predict_video(MODEL_PATH, vid_path, num_frames=num_frames)
+            result = predict_video(
+                MODEL_PATH,
+                vid_path,
+                num_frames=num_frames,
+                progress_callback=update_progress,
+            )
             elapsed = time.perf_counter() - t0
+            progress.progress(1.0, text="Video analysis complete")
 
         real_votes = sum(1 for r in result["frame_results"] if r["label"] == "Real")
         fake_votes = result["frames_analyzed"] - real_votes
@@ -643,166 +769,35 @@ def _video_tab(show_gradcam: bool):
                 if show_gradcam:
                     _gradcam_legend()
 
+        if result["frame_results"]:
+            _hr()
+            _sec("Most Suspicious Frames")
+            suspicious = sorted(
+                result["frame_results"],
+                key=lambda item: item["prob_real"],
+            )[:min(4, len(result["frame_results"]))]
+
+            cap = cv2.VideoCapture(vid_path)
+            thumbs = []
+            for item in suspicious:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, item["frame_idx"])
+                ret, frame = cap.read()
+                if ret:
+                    thumbs.append((item, frame))
+            cap.release()
+
+            if thumbs:
+                thumb_cols = st.columns(len(thumbs))
+                for col, (item, frame) in zip(thumb_cols, thumbs):
+                    with col:
+                        st.image(frame, channels="BGR", use_container_width=True)
+                        st.caption(
+                            f"Frame {item['frame_idx']} · {item['label']} · "
+                            f"P(Real) {item['prob_real']:.3f}"
+                        )
+
     finally:
         os.unlink(vid_path)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Webcam tab — Cloud compatible with st.camera_input fallback
-# ─────────────────────────────────────────────────────────────────────────────
-def _webcam_tab():
-    # Check if we're in a cloud environment (no display)
-    is_cloud = os.environ.get("STREAMLIT_SHARING_MODE") or os.environ.get("STREAMLIT_SERVER_HEADLESS")
-    
-    # Try WebRTC first (works locally and sometimes on cloud)
-    webrtc_available = False
-    try:
-        from streamlit_webrtc import webrtc_streamer, VideoProcessorBase, RTCConfiguration
-        import av
-        webrtc_available = True
-    except ImportError:
-        webrtc_available = False
-
-    # Create two sub-tabs: Camera Snapshot and Live Stream
-    cam_mode = st.radio(
-        "Capture mode",
-        ["📸 Camera Snapshot", "🎥 Live Stream (Local only)"],
-        horizontal=True,
-        help="Snapshot works everywhere. Live Stream requires local setup."
-    )
-
-    if cam_mode == "📸 Camera Snapshot":
-        _camera_snapshot_mode()
-    else:
-        _live_stream_mode(webrtc_available)
-
-
-def _camera_snapshot_mode():
-    """Browser-based camera capture using st.camera_input — works on Streamlit Cloud."""
-    st.caption("📸 Take a photo using your device camera for deepfake analysis.")
-    
-    camera_image = st.camera_input("Take a picture")
-    
-    if camera_image is not None:
-        try:
-            from PIL import Image
-            from inference.predict import get_transform, preprocess_image, predict
-            import torch
-            
-            model, device = _load_model()
-            
-            # Load and process the image
-            pil_img = Image.open(camera_image).convert("RGB")
-            img_array = np.array(pil_img)
-            
-            col1, col2 = st.columns([1, 1])
-            
-            with col1:
-                st.image(pil_img, caption="Captured Image", use_container_width=True)
-            
-            with col2:
-                with st.spinner("Analyzing..."):
-                    transform = get_transform()
-                    tensor = preprocess_image(img_array, transform)
-                    
-                    with torch.no_grad():
-                        label, confidence = predict(model, tensor, device)
-                        logit = model(tensor.to(device))[0, 0].item()
-                        prob_real = torch.sigmoid(torch.tensor(logit)).item()
-                    
-                    _verdict_row(label, confidence, prob_real)
-                    _certainty_badge(prob_real)
-                    _donut(prob_real)
-                    
-        except Exception as e:
-            st.error(f"Error analyzing image: {str(e)}")
-
-
-def _live_stream_mode(webrtc_available: bool):
-    """WebRTC-based live streaming — works locally, may not work on cloud."""
-    if not webrtc_available:
-        st.warning("⚠️ Live streaming requires `streamlit-webrtc` and `av` packages.")
-        st.code("pip install streamlit-webrtc av", language="bash")
-        st.info("💡 Use **Camera Snapshot** mode instead — it works everywhere!")
-        return
-    
-    try:
-        from streamlit_webrtc import webrtc_streamer, VideoProcessorBase, RTCConfiguration
-        import av
-
-        model, device = _load_model()
-
-        # Result placeholder rendered ABOVE the streamer
-        result_placeholder = st.empty()
-
-        class _Processor(VideoProcessorBase):
-            def __init__(self):
-                from inference.predict import get_transform
-                self._transform = get_transform()
-                self.label = ""
-                self.confidence = 0.0
-                self.prob_real = 0.5
-                self._n = 0
-
-            def recv(self, frame: av.VideoFrame) -> av.VideoFrame:
-                img = frame.to_ndarray(format="bgr24")
-                if self._n % 3 == 0:
-                    from inference.predict import preprocess_image, predict
-                    import torch
-                    rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-                    tensor = preprocess_image(rgb, self._transform)
-                    with torch.no_grad():
-                        self.label, self.confidence = predict(model, tensor, device)
-                        logit = model(tensor.to(device))[0, 0].item()
-                        self.prob_real = torch.sigmoid(torch.tensor(logit)).item()
-                self._n += 1
-
-                # Only keep the thin P(Real) progress bar at the top of the frame
-                h, w = img.shape[:2]
-                bar_w = int(w * self.prob_real)
-                bar_col = (45, 143, 78) if self.prob_real >= 0.5 else (64, 64, 185)
-                cv2.rectangle(img, (0, 0), (w, 5), (50, 50, 50), -1)
-                cv2.rectangle(img, (0, 0), (bar_w, 5), bar_col, -1)
-
-                return av.VideoFrame.from_ndarray(img, format="bgr24")
-
-        RTC_CONFIG = RTCConfiguration(
-            {"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]}
-        )
-
-        _, cam_col, _ = st.columns([0.05, 0.9, 0.05])
-        with cam_col:
-            ctx = webrtc_streamer(
-                key="deepshield-webcam",
-                video_processor_factory=_Processor,
-                rtc_configuration=RTC_CONFIG,
-                media_stream_constraints={"video": True, "audio": False},
-            )
-
-        # Show latest prediction above the video
-        if ctx and ctx.video_processor:
-            proc = ctx.video_processor
-            if proc.label:
-                with result_placeholder.container():
-                    st.markdown(
-                        '<span style="font-size:0.7rem; font-weight:600; opacity:0.6;">LIVE</span>',
-                        unsafe_allow_html=True,
-                    )
-                    _verdict_row(proc.label, proc.confidence, proc.prob_real)
-                    _certainty_badge(proc.prob_real)
-                    _sec("Live Authenticity")
-                    st.progress(float(proc.prob_real), text=f"P(Real) = {proc.prob_real:.0%}")
-            else:
-                result_placeholder.caption("Starting analysis…")
-
-        st.caption(
-            "**How to read:** Top bar = P(Real) (green = real, red = fake). "
-            "Verdict above updates every 3 frames."
-        )
-
-    except Exception as e:
-        st.error(f"Live stream error: {str(e)}")
-        st.info("💡 Try using **Camera Snapshot** mode instead.")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -810,30 +805,23 @@ def _live_stream_mode(webrtc_available: bool):
 # ─────────────────────────────────────────────────────────────────────────────
 def _sidebar() -> bool:
     with st.sidebar:
-        st.markdown("**DeepShield**")
-        st.caption("Deepfake detection · offline · explainable")
-        st.divider()
-
-        show_gradcam = st.checkbox(
-            "Grad-CAM overlay",
+        show_gradcam = st.toggle(
+            "Show suspicious regions",
             value=False,
-            help="Shows which facial regions influenced the prediction. Adds ~1–2 s.",
+            help="Highlights the facial regions that influenced the prediction. Takes slightly longer.",
         )
 
         st.divider()
         st.markdown("**Score guide**")
-        st.caption("P(Real) > 0.9 → likely authentic")
-        st.caption("P(Real) 0.6–0.9 → probably real")
-        st.caption("P(Real) 0.4–0.6 → uncertain")
-        st.caption("P(Real) < 0.4 → likely deepfake")
+        st.caption("Above 90%: likely authentic")
+        st.caption("60–90%: probably real")
+        st.caption("40–60%: uncertain")
+        st.caption("Below 40%: likely deepfake")
 
         st.divider()
         st.caption("Model: EfficientNet-B0")
         st.caption("Dataset: 140k-faces")
         st.caption("Inference: 100% offline")
-
-        st.divider()
-        st.caption("**Theme:** Use the menu (⋮) at top-right → Settings → Theme (Light / Dark).")
 
     return show_gradcam
 
@@ -860,16 +848,13 @@ def main():
 
     show_gradcam = _sidebar()
 
-    tab_img, tab_vid, tab_cam = st.tabs(["Image", "Video", "Webcam"])
+    tab_img, tab_vid = st.tabs(["Image", "Video"])
 
     with tab_img:
         _image_tab(show_gradcam)
 
     with tab_vid:
         _video_tab(show_gradcam)
-
-    with tab_cam:
-        _webcam_tab()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -884,4 +869,3 @@ try:
 except Exception as e:
     st.error(f"❌ Application error: {str(e)}")
     st.exception(e)
-    
